@@ -11,7 +11,7 @@ Uri? externalArticleLink(String value) {
   return uri;
 }
 
-String readerDocument(String source) {
+String readerDocument(String source, {bool showExternalImages = false}) {
   final document = html.parse(source);
   for (final node in document.querySelectorAll(
     'script, iframe, frame, frameset, object, embed, form, input, button, '
@@ -37,18 +37,27 @@ String readerDocument(String source) {
         node.attributes['href'] = link.toString();
       }
     }
+    if (node.localName == 'img' && showExternalImages) {
+      final src = node.attributes['src']?.trim();
+      if (src != null && src.startsWith('//')) {
+        final uri = externalArticleLink('https:$src');
+        if (uri != null) node.attributes['src'] = uri.toString();
+      }
+    }
   }
   final styles = document.head?.querySelectorAll('style')
       .map((style) => style.outerHtml)
       .join('\n') ?? '';
   final body = document.body?.innerHtml ?? '';
+  final imageSources = showExternalImages ? 'data: https:' : 'data:';
   return '''
 <!doctype html>
 <html lang="ko">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src $imageSources; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
 $styles
 <style>
 html { background: #FBF5DD; }
