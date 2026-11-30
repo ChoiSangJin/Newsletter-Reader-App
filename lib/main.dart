@@ -52,7 +52,9 @@ class _AccountGateState extends ConsumerState<_AccountGate> {
           return Scaffold(
             body: Center(
               child: FilledButton(
-                onPressed: () => setState(() => _mailbox = repository.selectedMailbox()),
+                onPressed: () => setState(() {
+                  _mailbox = repository.selectedMailbox();
+                }),
                 child: const Text('계정 정보 다시 불러오기'),
               ),
             ),
@@ -62,12 +64,16 @@ class _AccountGateState extends ConsumerState<_AccountGate> {
         return mailbox == null
             ? AccountScreen(
                 repository: repository,
-                onConnected: (box) => setState(() => _mailbox = Future.value(box)),
+                onConnected: (box) => setState(() {
+                  _mailbox = Future.value(box);
+                }),
               )
             : LibraryScreen(
                 repository: repository,
                 mailbox: mailbox,
-                onLogout: () => setState(() => _mailbox = Future.value()),
+                onLogout: () => setState(() {
+                  _mailbox = Future.value();
+                }),
               );
       },
     );

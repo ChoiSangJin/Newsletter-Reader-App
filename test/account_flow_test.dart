@@ -27,8 +27,6 @@ void main() {
     await tester.tap(find.text('뉴스레터').last);
     await tester.pumpAndSettle();
     await tester.tap(find.text('이 메일함으로 시작'));
-    await tester.pump();
-    await tester.pump();
     await tester.pumpAndSettle();
 
     expect(repository.mailbox, '뉴스레터');
