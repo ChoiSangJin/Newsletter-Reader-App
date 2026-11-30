@@ -63,9 +63,9 @@ class ArticleList extends StatelessWidget {
               ),
               leading: article.isRead
                   ? null
-                  : const Semantics(
+                  : Semantics(
                       label: '안 읽음',
-                      child: Icon(Icons.circle, color: accent, size: 9),
+                      child: const Icon(Icons.circle, color: accent, size: 9),
                     ),
               trailing: IconButton(
                 tooltip: article.isBookmarked ? '북마크 삭제' : '북마크 추가',
