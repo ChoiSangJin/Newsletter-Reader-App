@@ -23,7 +23,7 @@ class Article {
       row['received_at'] as int,
       isUtc: true,
     ),
-    htmlBody: row['html_body'] as String,
+    htmlBody: row['html_body'] as String? ?? '',
     isRead: row['is_read'] == 1,
     isBookmarked: row['is_bookmarked'] == 1,
   );

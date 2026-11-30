@@ -1,7 +1,7 @@
 name: newsletter_reader
 description: A personal newsletter reader for Naver Mail.
 publish_to: none
-version: 0.1.0+1
+version: 0.2.0+2
 
 environment:
   sdk: ^3.12.0
@@ -14,6 +14,7 @@ dependencies:
   enough_mail: ^3.0.0
   flutter_riverpod: ^3.5.0
   flutter_secure_storage: ^11.2.0
+  html: ^0.15.6
   material_ui: ^1.0.0
   path: ^1.9.1
   sqflite: ^2.4.6

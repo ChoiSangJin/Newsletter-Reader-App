@@ -1,0 +1,66 @@
+import 'package:html/parser.dart' as html;
+
+Uri? externalArticleLink(String value) {
+  final uri = Uri.tryParse(value.trim());
+  if (uri == null ||
+      (uri.scheme != 'https' && uri.scheme != 'http') ||
+      uri.host.isEmpty ||
+      uri.userInfo.isNotEmpty) {
+    return null;
+  }
+  return uri;
+}
+
+String readerDocument(String source) {
+  final document = html.parse(source);
+  for (final node in document.querySelectorAll(
+    'script, iframe, frame, frameset, object, embed, form, input, button, '
+    'base, link, meta, svg, math, video, audio, source, portal',
+  )) {
+    node.remove();
+  }
+  for (final node in document.querySelectorAll('*')) {
+    node.attributes.removeWhere((name, _) {
+      final key = name.toString().toLowerCase();
+      return key.startsWith('on') ||
+          key == 'target' ||
+          key == 'ping' ||
+          key == 'srcset' ||
+          key == 'srcdoc' ||
+          key == 'background';
+    });
+    if (node.localName == 'a') {
+      final link = externalArticleLink(node.attributes['href'] ?? '');
+      if (link == null) {
+        node.attributes.remove('href');
+      } else {
+        node.attributes['href'] = link.toString();
+      }
+    }
+  }
+  final styles = document.head?.querySelectorAll('style')
+      .map((style) => style.outerHtml)
+      .join('\n') ?? '';
+  final body = document.body?.innerHtml ?? '';
+  return '''
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+$styles
+<style>
+html { background: #FBF5DD; }
+body { margin: 0; padding: 16px; font-family: system-ui, sans-serif;
+       color: #0D530E; line-height: 1.55; overflow-wrap: anywhere; }
+img, table, td, div { max-width: 100% !important; }
+img { height: auto !important; }
+table { width: 100% !important; }
+pre { white-space: pre-wrap; }
+a { color: #306D29; }
+</style>
+</head>
+<body>$body</body>
+</html>''';
+}

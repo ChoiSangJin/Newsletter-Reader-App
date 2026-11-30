@@ -122,6 +122,10 @@ class ArticleDatabase {
     ];
     final rows = await db.query(
       'articles',
+      columns: [
+        'uid', 'mailbox', 'sender_name', 'sender_email', 'subject',
+        'received_at', 'is_read', 'is_bookmarked',
+      ],
       where: clauses.isEmpty ? null : clauses.join(' AND '),
       whereArgs: senderEmail == null ? null : [senderEmail],
       orderBy: 'received_at DESC, uid DESC',

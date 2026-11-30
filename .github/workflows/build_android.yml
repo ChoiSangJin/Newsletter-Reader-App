@@ -162,4 +162,4 @@ jobs:
             'app-arm64-v8a-release.apk#편지숲 Android arm64 APK' \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "편지숲 $GITHUB_REF_NAME" \
-            --notes "개발 프리뷰입니다. 메일 연동 화면과 읽기 UI는 이후 버전에 제공됩니다."
+            --notes "네이버 메일함 연동, 뉴스레터 피드, 구독처, 북마크와 HTML 읽기 화면을 포함한 Android arm64 프리릴리즈입니다."

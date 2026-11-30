@@ -1,0 +1,211 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:url_launcher/url_launcher.dart';
+import 'package:webview_flutter/webview_flutter.dart';
+
+import '../core/reader_document.dart';
+import '../core/reader_theme.dart';
+import '../core/ui_messages.dart';
+import '../data/article.dart';
+import '../data/newsletter_repository.dart';
+import '../widgets/article_list.dart';
+
+class ReaderScreen extends StatefulWidget {
+  const ReaderScreen({
+    required this.repository,
+    required this.articles,
+    required this.startIndex,
+    super.key,
+  });
+
+  final NewsletterRepository repository;
+  final List<Article> articles;
+  final int startIndex;
+
+  @override
+  State<ReaderScreen> createState() => _ReaderScreenState();
+}
+
+class _ReaderScreenState extends State<ReaderScreen> {
+  late int _index;
+  Article? _article;
+  bool _busy = true;
+  bool _bookmarkBusy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _index = widget.startIndex;
+    unawaited(_load(_index));
+  }
+
+  Future<void> _load(int index) async {
+    setState(() {
+      _index = index;
+      _busy = true;
+      _error = null;
+      _article = null;
+    });
+    try {
+      final article = await widget.repository.article(widget.articles[index].uid);
+      if (!mounted) return;
+      if (article == null) {
+        setState(() => _error = '이 글은 현재 캐시에 없습니다.');
+        return;
+      }
+      await widget.repository.markRead(article);
+      if (mounted) setState(() => _article = article);
+    } catch (error) {
+      if (mounted) setState(() => _error = userError(error));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _bookmark() async {
+    final article = _article;
+    if (article == null || _bookmarkBusy) return;
+    setState(() => _bookmarkBusy = true);
+    try {
+      await widget.repository.toggleBookmark(article);
+      final updated = await widget.repository.article(article.uid);
+      if (mounted && updated != null) setState(() => _article = updated);
+    } catch (error) {
+      if (mounted) showMessage(context, userError(error));
+    } finally {
+      if (mounted) setState(() => _bookmarkBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final article = _article;
+    final enabled = !_busy && !_bookmarkBusy;
+    return Scaffold(
+      appBar: AppBar(title: const Text('뉴스레터 읽기')),
+      body: _busy
+          ? const Center(child: CircularProgressIndicator())
+          : article == null
+          ? Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(_error ?? '본문을 읽을 수 없습니다.'),
+                  TextButton(onPressed: () => _load(_index), child: const Text('다시 열기')),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(article.subject,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 6),
+                      Text('${article.senderName} · ${articleDate(article.receivedAt)}',
+                        maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: mutedInk)),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1),
+                Expanded(
+                  child: _ArticleWebView(key: ValueKey(article.uid), html: article.htmlBody),
+                ),
+              ],
+            ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: ColoredBox(
+          color: surface,
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+            children: [
+              IconButton(
+                tooltip: '이전 글',
+                onPressed: enabled && _index > 0 ? () => _load(_index - 1) : null,
+                icon: const Icon(Icons.chevron_left),
+              ),
+              IconButton(
+                tooltip: article?.isBookmarked == true ? '북마크 삭제' : '북마크 추가',
+                onPressed: enabled && article != null ? _bookmark : null,
+                icon: Icon(article?.isBookmarked == true ? Icons.bookmark : Icons.bookmark_border),
+              ),
+              IconButton(
+                tooltip: '다음 글',
+                onPressed: enabled && _index + 1 < widget.articles.length ? () => _load(_index + 1) : null,
+                icon: const Icon(Icons.chevron_right),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArticleWebView extends StatefulWidget {
+  const _ArticleWebView({required this.html, super.key});
+
+  final String html;
+
+  @override
+  State<_ArticleWebView> createState() => _ArticleWebViewState();
+}
+
+class _ArticleWebViewState extends State<_ArticleWebView> {
+  WebViewController? _controller;
+  bool _failed = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    try {
+      final controller = WebViewController();
+      await controller.setJavaScriptMode(JavaScriptMode.disabled);
+      await controller.setBackgroundColor(paper);
+      await controller.setNavigationDelegate(NavigationDelegate(
+        onNavigationRequest: (request) {
+          if (request.url == 'about:blank') return NavigationDecision.navigate;
+          final uri = externalArticleLink(request.url);
+          if (uri != null && request.isMainFrame) unawaited(_openExternal(uri));
+          return NavigationDecision.prevent;
+        },
+      ));
+      await controller.loadHtmlString(readerDocument(widget.html));
+      if (mounted) setState(() => _controller = controller);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    }
+  }
+
+  Future<void> _openExternal(Uri uri) async {
+    try {
+      if (await launchUrl(uri, mode: LaunchMode.externalApplication)) return;
+    } catch (_) {
+      // A browser might not be installed or available on the device.
+    }
+    if (mounted) showMessage(context, '브라우저에서 링크를 열 수 없습니다.');
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_failed) return const Center(child: Text('본문을 표시할 수 없습니다.'));
+    final controller = _controller;
+    return controller == null
+        ? const Center(child: CircularProgressIndicator())
+        : WebViewWidget(controller: controller);
+  }
+}
