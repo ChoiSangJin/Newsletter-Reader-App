@@ -117,7 +117,7 @@ class ArticleDatabase {
       ArticleFilter.bookmarked => 'is_bookmarked = 1',
     };
     final clauses = [
-      if (filterClause != null) filterClause,
+      ?filterClause,
       if (senderEmail != null) 'sender_email = ?',
     ];
     final rows = await db.query(
