@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:charset/charset.dart' show EucKRCodec, eucKr;
+import 'package:cp949_codec/cp949_codec.dart';
 import 'package:enough_mail/enough_mail.dart';
 
 import 'article.dart';
@@ -87,7 +87,7 @@ class NewsletterMime {
       final bytes = _recover(part.decodeContentBinary);
       if (bytes != null && bytes.isNotEmpty) {
         return _recover(() => utf8.decode(bytes)) ??
-            _recover(() => const EucKRCodec().decode(bytes)) ??
+            _recover(() => cp949.decode(bytes)) ??
             utf8.decode(bytes, allowMalformed: true);
       }
     }
@@ -99,9 +99,9 @@ class NewsletterMime {
   }
 
   String _decodeKorean(List<int> bytes) =>
-      _recover(() => const EucKRCodec().decode(bytes)) ??
+      _recover(() => cp949.decode(bytes)) ??
       _recover(() => utf8.decode(bytes)) ??
-      eucKr.decode(bytes);
+      cp949.decode(bytes, allowInvalid: true);
 
   // A malformed part or header should not discard the rest of the message.
   T? _recover<T>(T? Function() read) {
