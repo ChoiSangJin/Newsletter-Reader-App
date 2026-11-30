@@ -25,7 +25,8 @@ jobs:
       - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
         with:
           distribution: temurin
-          java-version: '17'
+          # Android lint uses Java 21 collection APIs during release analysis.
+          java-version: '21'
       - name: Set up Android SDK and build tools
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
@@ -36,6 +37,9 @@ jobs:
           channel: stable
           flutter-version: '3.50.1'
           cache: true
+
+      - name: Use the CI JDK for Flutter Android builds
+        run: flutter config --jdk-dir "$JAVA_HOME"
 
       - name: Resolve Flutter packages
         run: bash .github/scripts/check_flutter.sh flutter pub get
