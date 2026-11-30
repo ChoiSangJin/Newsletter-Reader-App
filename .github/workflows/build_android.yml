@@ -67,6 +67,8 @@ jobs:
           python3 - <<'PY'
           import base64
           import os
+          import re
+          import subprocess
           from pathlib import Path
 
           properties = {
@@ -74,8 +76,10 @@ jobs:
               'keyAlias': 'ANDROID_KEY_ALIAS',
               'keyPassword': 'ANDROID_KEY_PASSWORD',
           }
-          for name in ('ANDROID_KEYSTORE_BASE64', *properties.values()):
+          secret_names = ('ANDROID_KEYSTORE_BASE64', *properties.values())
+          for name in secret_names:
               if not os.environ.get(name, '').strip():
+                  print(f'::error title=Android signing setup::Missing GitHub Secret {name}')
                   raise SystemExit(f'Missing GitHub Secret: {name}')
 
           # Preserve password characters when Gradle reads Java properties.
@@ -88,6 +92,7 @@ jobs:
               encoded = ''.join(os.environ['ANDROID_KEYSTORE_BASE64'].split())
               keystore = base64.b64decode(encoded, validate=True)
           except ValueError:
+              print('::error title=Android signing setup::Invalid keystore Base64')
               raise SystemExit('ANDROID_KEYSTORE_BASE64 is not valid Base64') from None
 
           Path('android/release.jks').write_bytes(keystore)
@@ -97,9 +102,27 @@ jobs:
               ),
               encoding='utf-8',
           )
+
+          build_env = os.environ.copy()
+          secret_values = [build_env.pop(name) for name in secret_names]
+          result = subprocess.run(
+              ['flutter', 'build', 'apk', '--release', '--target-platform', 'android-arm64'],
+              env=build_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+              text=True, errors='replace',
+          )
+          output = result.stdout
+          redactions = {variant for value in secret_values for variant in (value, escape(value))}
+          redactions.add(encoded)
+          for value in sorted(redactions, key=len, reverse=True):
+              output = output.replace(value, '***')
+          print(output, end='')
+          if result.returncode:
+              section = re.search(r'\* What went wrong:\s*(.*?)(?=\n\* Try:|\Z)', output, re.S)
+              detail = (section[1].strip() if section else '\n'.join(output.splitlines()[-12:]))[:2200]
+              detail = detail.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+              print(f'::error title=Android release build failed::{detail}')
+          raise SystemExit(result.returncode)
           PY
-          unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
-          flutter build apk --release --target-platform android-arm64
 
       - name: Verify APK signature and ABI
         if: github.event_name != 'pull_request'
@@ -107,7 +130,11 @@ jobs:
           apk=build/app/outputs/flutter-apk/app-release.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' | sort -u)
-          test "$abis" = arm64-v8a
+          if [[ "$abis" != arm64-v8a ]]; then
+            echo '::error title=APK architecture verification failed::Expected only arm64-v8a.'
+            printf 'Detected ABIs:\n%s\n' "$abis"
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         if: github.event_name != 'pull_request'
