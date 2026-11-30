@@ -28,4 +28,26 @@ void main() {
       expect(externalArticleLink(url), isNull);
     }
   });
+
+  test('opting in allows HTTPS images only for that document', () {
+    const source = '''
+<img src="//cdn.example/photo.jpg" onerror="alert(1)">
+<script>alert(1)</script><iframe src="https://cdn.example/frame"></iframe>
+''';
+    final enabled = parse(readerDocument(source, showExternalImages: true));
+    expect(enabled.querySelector('img')!.attributes['src'], 'https://cdn.example/photo.jpg');
+    expect(enabled.querySelector('meta[name=referrer]')!.attributes['content'], 'no-referrer');
+    expect(enabled.querySelectorAll('script, iframe, [onerror]'), isEmpty);
+
+    for (final (document, expected) in [
+      (enabled, 'img-src data: https:'),
+      (parse(readerDocument(source)), 'img-src data:'),
+    ]) {
+      final policy = document
+          .querySelector('meta[http-equiv=Content-Security-Policy]')!
+          .attributes['content']!;
+      expect(policy.split(';').map((directive) => directive.trim()), contains(expected));
+      expect(policy, contains("default-src 'none';"));
+    }
+  });
 }

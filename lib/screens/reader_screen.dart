@@ -32,6 +32,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   Article? _article;
   bool _busy = true;
   bool _bookmarkBusy = false;
+  bool _showExternalImages = false;
   String? _error;
 
   @override
@@ -47,6 +48,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _busy = true;
       _error = null;
       _article = null;
+      _showExternalImages = false;
     });
     try {
       final article = await widget.repository.article(widget.articles[index].uid);
@@ -113,12 +115,25 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       const SizedBox(height: 6),
                       Text('${article.senderName} · ${articleDate(article.receivedAt)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: mutedInk)),
+                      if (!_showExternalImages)
+                        Tooltip(
+                          message: '이미지 요청으로 발신자가 열람을 알 수 있습니다.',
+                          child: TextButton.icon(
+                            onPressed: () => setState(() => _showExternalImages = true),
+                            icon: const Icon(Icons.image_outlined),
+                            label: const Text('이 글의 외부 이미지 보기'),
+                          ),
+                        ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
                 Expanded(
-                  child: _ArticleWebView(key: ValueKey(article.uid), html: article.htmlBody),
+                  child: _ArticleWebView(
+                    key: ValueKey((article.uid, _showExternalImages)),
+                    html: article.htmlBody,
+                    showExternalImages: _showExternalImages,
+                  ),
                 ),
               ],
             ),
@@ -153,9 +168,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
 }
 
 class _ArticleWebView extends StatefulWidget {
-  const _ArticleWebView({required this.html, super.key});
+  const _ArticleWebView({
+    required this.html,
+    required this.showExternalImages,
+    super.key,
+  });
 
   final String html;
+  final bool showExternalImages;
 
   @override
   State<_ArticleWebView> createState() => _ArticleWebViewState();
@@ -184,7 +204,10 @@ class _ArticleWebViewState extends State<_ArticleWebView> {
           return NavigationDecision.prevent;
         },
       ));
-      await controller.loadHtmlString(readerDocument(widget.html));
+      await controller.loadHtmlString(readerDocument(
+        widget.html,
+        showExternalImages: widget.showExternalImages,
+      ));
       if (mounted) setState(() => _controller = controller);
     } catch (_) {
       if (mounted) setState(() => _failed = true);
