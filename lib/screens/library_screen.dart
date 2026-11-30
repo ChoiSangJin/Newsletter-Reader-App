@@ -45,12 +45,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
   void initState() {
     super.initState();
     _mailbox = widget.mailbox;
-    unawaited(_start());
-  }
-
-  Future<void> _start() async {
-    await _loadCache();
-    if (mounted) await _refresh();
+    unawaited(_loadCache());
+    unawaited(_refresh());
   }
 
   Future<void> _loadCache() async {
