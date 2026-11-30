@@ -1,0 +1,133 @@
+name: Build signed Android arm64 APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK and build tools
+        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        with:
+          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;28.2.13676358
+          log-accepted-android-sdk-licenses: 'false'
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          channel: stable
+          flutter-version: '3.50.1'
+          cache: true
+
+      - name: Resolve Flutter packages
+        run: bash .github/scripts/check_flutter.sh flutter pub get
+
+      - name: Analyze Flutter source
+        run: bash .github/scripts/check_flutter.sh flutter analyze --no-pub --machine
+
+      - name: Run Flutter tests
+        run: bash .github/scripts/check_flutter.sh flutter test --no-pub --reporter expanded
+
+      - name: Build Android arm64 for pull request validation
+        if: github.event_name == 'pull_request'
+        run: bash .github/scripts/check_flutter.sh flutter build apk --debug --target-platform android-arm64
+
+      - name: Sign and build arm64 APK
+        if: github.event_name != 'pull_request'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          umask 077
+          trap 'rm -f android/key.properties android/release.jks' EXIT
+          python3 - <<'PY'
+          import base64
+          import os
+          from pathlib import Path
+
+          properties = {
+              'storePassword': 'ANDROID_KEYSTORE_PASSWORD',
+              'keyAlias': 'ANDROID_KEY_ALIAS',
+              'keyPassword': 'ANDROID_KEY_PASSWORD',
+          }
+          for name in ('ANDROID_KEYSTORE_BASE64', *properties.values()):
+              if not os.environ.get(name, '').strip():
+                  raise SystemExit(f'Missing GitHub Secret: {name}')
+
+          # Preserve password characters when Gradle reads Java properties.
+          def escape(value):
+              return (value.replace('\\', '\\\\').replace(' ', '\\ ')
+                      .replace('\t', '\\t').replace('\n', '\\n')
+                      .replace('\r', '\\r').replace('\f', '\\f'))
+
+          try:
+              encoded = ''.join(os.environ['ANDROID_KEYSTORE_BASE64'].split())
+              keystore = base64.b64decode(encoded, validate=True)
+          except ValueError:
+              raise SystemExit('ANDROID_KEYSTORE_BASE64 is not valid Base64') from None
+
+          Path('android/release.jks').write_bytes(keystore)
+          Path('android/key.properties').write_text(
+              'storeFile=release.jks\n' + ''.join(
+                  f'{key}={escape(os.environ[name])}\n' for key, name in properties.items()
+              ),
+              encoding='utf-8',
+          )
+          PY
+          unset ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_ALIAS ANDROID_KEY_PASSWORD
+          flutter build apk --release --target-platform android-arm64
+
+      - name: Verify APK signature and ABI
+        if: github.event_name != 'pull_request'
+        run: |
+          apk=build/app/outputs/flutter-apk/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
+          abis=$(unzip -Z1 "$apk" | awk -F/ '$1 == "lib" && $3 ~ /\.so$/ { print $2 }' | sort -u)
+          test "$abis" = arm64-v8a
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
+        with:
+          name: newsletter-reader-android-arm64
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+  prerelease:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: newsletter-reader-android-arm64
+      - name: Publish signed APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            'app-release.apk#편지숲 Android arm64 APK' \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "편지숲 $GITHUB_REF_NAME" \
+            --notes "개발 프리뷰입니다. 메일 연동 화면과 읽기 UI는 이후 버전에 제공됩니다."
