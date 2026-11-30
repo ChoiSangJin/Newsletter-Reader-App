@@ -37,11 +37,30 @@ jobs:
           flutter-version: '3.50.1'
           cache: true
 
-      - name: Resolve packages and analyze
+      - name: Resolve Flutter packages
         run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+          if ! flutter pub get >"$RUNNER_TEMP/flutter-pub.log" 2>&1; then
+            cat "$RUNNER_TEMP/flutter-pub.log"
+            diagnostic=$(tail -n 14 "$RUNNER_TEMP/flutter-pub.log")
+            diagnostic=$(printf '%s' "$diagnostic" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            printf '::error title=Flutter package resolution failed::%s\n' "$diagnostic"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/flutter-pub.log"
+
+      - name: Analyze Flutter source
+        run: |
+          if ! flutter analyze --no-pub --machine >"$RUNNER_TEMP/flutter-analyze.log" 2>&1; then
+            cat "$RUNNER_TEMP/flutter-analyze.log"
+            diagnostic=$(tail -n 14 "$RUNNER_TEMP/flutter-analyze.log")
+            diagnostic=$(printf '%s' "$diagnostic" | sed ':a;N;$!ba;s/%/%25/g;s/\r/%0D/g;s/\n/%0A/g')
+            printf '::error title=Flutter analysis failed::%s\n' "$diagnostic"
+            exit 1
+          fi
+          cat "$RUNNER_TEMP/flutter-analyze.log"
+
+      - name: Run Flutter tests
+        run: flutter test --no-pub
 
       - name: Build Android arm64 for pull request validation
         if: github.event_name == 'pull_request'
