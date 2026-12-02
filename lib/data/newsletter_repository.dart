@@ -20,6 +20,9 @@ class NewsletterRepository {
   Future<List<String>> testConnection(MailCredentials credentials) =>
       _imap.listMailboxes(credentials);
 
+  Future<List<Article>> previewMailbox(MailCredentials credentials, String mailbox) =>
+      _imap.withMailbox(credentials, mailbox, (session) => session.preview());
+
   Future<String?> selectedMailbox() => _serialize(() async {
     final account = await _accounts.read();
     if (account == null) return null;
@@ -57,6 +60,7 @@ class NewsletterRepository {
       }
       // Record a new UIDVALIDITY even if its mailbox is empty.
       await _db.saveArticles(session.uidValidity, const []);
+      await _db.recordSync(DateTime.now());
       return count;
     });
   });
@@ -67,8 +71,12 @@ class NewsletterRepository {
   }) => _db.list(filter: filter, senderEmail: senderEmail);
 
   Future<Article?> article(int uid) => _db.article(uid);
+  Future<DateTime?> lastSync() => _db.lastSync();
+  Future<int> readingPosition(Article article) => _db.readingPosition(article);
+  Future<void> saveReadingPosition(Article article, int offset) =>
+      _db.saveReadingPosition(article, offset);
   Future<List<SubscriptionSummary>> subscriptions() => _db.subscriptions();
-  Future<void> markRead(Article article) => _serialize(() => _db.markRead(article));
+  Future<void> markRead(Article article) => _db.markRead(article);
   Future<void> toggleBookmark(Article article) =>
       _serialize(() => _db.toggleBookmark(article));
   Future<void> clearCache() => _serialize(_db.clearCache);

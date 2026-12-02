@@ -142,6 +142,35 @@ class ArticleDatabase {
     return row == null ? null : Article.fromRow(row);
   }
 
+  Future<DateTime?> lastSync() async {
+    final value = await _setting(await _database, 'last_sync');
+    return value == null ? null : DateTime.tryParse(value)?.toLocal();
+  }
+
+  Future<void> recordSync(DateTime time) async =>
+      _writeSetting(await _database, 'last_sync', time.toUtc().toIso8601String());
+
+  String _positionKey(Article article) =>
+      'reading_position:${article.uid}:${article.receivedAt.millisecondsSinceEpoch}';
+
+  Future<int> readingPosition(Article article) async =>
+      int.tryParse(await _setting(await _database, _positionKey(article)) ?? '') ?? 0;
+
+  Future<void> saveReadingPosition(Article article, int offset) async {
+    final db = await _database;
+    await db.transaction((tx) async {
+      final rows = await tx.query(
+        'articles',
+        columns: ['uid'],
+        where: 'uid = ? AND mailbox = ? AND received_at = ? AND subject = ?',
+        whereArgs: [article.uid, article.mailbox, article.receivedAt.millisecondsSinceEpoch, article.subject],
+      );
+      if (rows.isNotEmpty) {
+        await _writeSetting(tx, _positionKey(article), offset.toString());
+      }
+    });
+  }
+
   Future<List<SubscriptionSummary>> subscriptions() async {
     final db = await _database;
     final rows = await db.rawQuery('''
@@ -169,8 +198,8 @@ class ArticleDatabase {
     final db = await _database;
     await db.update(
       'articles', {'is_read': 1},
-      where: 'uid = ? AND mailbox = ?',
-      whereArgs: [article.uid, article.mailbox],
+      where: 'uid = ? AND mailbox = ? AND received_at = ? AND subject = ?',
+      whereArgs: [article.uid, article.mailbox, article.receivedAt.millisecondsSinceEpoch, article.subject],
     );
   }
 
@@ -185,7 +214,11 @@ class ArticleDatabase {
 
   Future<void> _clearCache(DatabaseExecutor db) async {
     await db.delete('articles');
-    await db.delete('settings', where: 'key = ?', whereArgs: ['uid_validity']);
+    await db.delete(
+      'settings',
+      where: "key IN (?, ?) OR key GLOB 'reading_position:*'",
+      whereArgs: ['uid_validity', 'last_sync'],
+    );
   }
 
   Future<void> clearCache() async {

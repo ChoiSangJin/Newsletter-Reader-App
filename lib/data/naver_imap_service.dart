@@ -8,7 +8,7 @@ import 'article.dart';
 import 'mail_account.dart';
 import 'newsletter_mime.dart';
 
-enum MailFailureKind { invalidCredentials, authentication, network, mailbox, protocol }
+enum MailFailureKind { invalidCredentials, authentication, network, mailboxList, mailbox, protocol }
 
 class MailFailure implements Exception {
   const MailFailure(this.kind);
@@ -17,9 +17,10 @@ class MailFailure implements Exception {
 
   String get message => switch (kind) {
     MailFailureKind.invalidCredentials => '네이버 이메일 주소와 애플리케이션 비밀번호를 입력하세요.',
-    MailFailureKind.authentication => '네이버 메일의 IMAP 설정과 애플리케이션 비밀번호를 확인하세요.',
+    MailFailureKind.authentication => '네이버가 로그인을 거절했습니다. 입력한 계정에서 발급한 앱 비밀번호를 확인하세요.',
     MailFailureKind.network => '네이버 메일에 연결할 수 없습니다. 네트워크를 확인하고 다시 시도하세요.',
     MailFailureKind.mailbox => '선택한 메일함을 열 수 없습니다. 메일함을 다시 선택하세요.',
+    MailFailureKind.mailboxList => '로그인은 성공했지만 메일함 목록을 가져오지 못했습니다. 다시 시도해 주세요.',
     MailFailureKind.protocol => '네이버 메일의 응답을 처리할 수 없습니다. 잠시 후 다시 시도하세요.',
   };
 
@@ -54,10 +55,17 @@ class NaverImapService {
     return action(NaverMailboxSession._(client, selected, uidValidity));
   });
 
-  Future<List<Mailbox>> _mailboxes(ImapClient client) async => [
-    for (final box in await client.listMailboxes(recursive: true))
-      if (!box.isNotSelectable) box,
-  ];
+  Future<List<Mailbox>> _mailboxes(ImapClient client) async {
+    try {
+      return [
+        for (final box in await client.listMailboxes(recursive: true))
+          if (!box.isNotSelectable) box,
+      ];
+    } on ImapException {
+      if (!client.isConnected) rethrow;
+      throw const MailFailure(MailFailureKind.mailboxList);
+    }
+  }
 
   Future<T> _session<T>(
     MailCredentials credentials,
@@ -114,6 +122,16 @@ class NaverMailboxSession {
   final ImapClient _client;
   final Mailbox _mailbox;
   final int uidValidity;
+
+  Future<List<Article>> preview() async {
+    final total = _mailbox.messagesExists;
+    if (total == 0) return [];
+    final result = await _client.fetchMessages(
+      MessageSequence.fromRange(max(1, total - 4), total),
+      '(UID INTERNALDATE ENVELOPE)',
+    );
+    return _articles(result)..sort((a, b) => b.uid.compareTo(a.uid));
+  }
 
   Stream<List<Article>> fetchAfter(int? lastUid) async* {
     final total = _mailbox.messagesExists;

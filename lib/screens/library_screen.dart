@@ -34,12 +34,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
   List<Article> _articles = const [];
   List<SubscriptionSummary> _subscriptions = const [];
   final _bookmarking = <int>{};
+  final _search = TextEditingController();
+  DateTime? _lastSync;
+  int? _newCount;
   bool _syncing = false;
   bool _settingsBusy = false;
   String? _error;
   int _loadRevision = 0;
 
   NewsletterRepository get _repository => widget.repository;
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -52,12 +61,16 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Future<void> _loadCache() async {
     final revision = ++_loadRevision;
     try {
-      final (articles, subscriptions) =
-          await (_repository.articles(), _repository.subscriptions()).wait;
+      final (articles, subscriptions, lastSync) = await (
+        _repository.articles(),
+        _repository.subscriptions(),
+        _repository.lastSync(),
+      ).wait;
       if (!mounted || revision != _loadRevision) return;
       setState(() {
         _articles = articles;
         _subscriptions = subscriptions;
+        _lastSync = lastSync;
       });
     } catch (error) {
       if (mounted && revision == _loadRevision) {
@@ -73,7 +86,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       _error = null;
     });
     try {
-      await _repository.synchronize();
+      final count = await _repository.synchronize();
+      if (mounted) setState(() => _newCount = count);
     } catch (error) {
       if (mounted) setState(() => _error = userError(error));
     } finally {
@@ -133,6 +147,9 @@ class _LibraryScreenState extends State<LibraryScreen> {
         _articles = const [];
         _subscriptions = const [];
         _filter = ArticleFilter.all;
+        _search.clear();
+        _lastSync = null;
+        _newCount = null;
         _error = null;
         _tab = 0;
       });
@@ -173,6 +190,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
       setState(() {
         _articles = const [];
         _subscriptions = const [];
+        _lastSync = null;
+        _newCount = null;
         _error = null;
       });
       unawaited(_loadCache());
@@ -188,14 +207,55 @@ class _LibraryScreenState extends State<LibraryScreen> {
   );
 
   Widget _feed() {
-    final visible = _articles.where((article) => switch (_filter) {
-      ArticleFilter.all => true,
-      ArticleFilter.unread => !article.isRead,
-      ArticleFilter.bookmarked => article.isBookmarked,
+    final query = _search.text.trim().toLowerCase();
+    final visible = _articles.where((article) {
+      final matchesFilter = switch (_filter) {
+        ArticleFilter.all => true,
+        ArticleFilter.unread => !article.isRead,
+        ArticleFilter.bookmarked => article.isBookmarked,
+      };
+      return matchesFilter && (query.isEmpty ||
+          article.subject.toLowerCase().contains(query) ||
+          article.senderName.toLowerCase().contains(query) ||
+          article.senderEmail.toLowerCase().contains(query));
     }).toList(growable: false);
+    final last = _lastSync;
+    final time = last == null ? null : TimeOfDay.fromDateTime(last).format(context);
+    final result = _error != null
+        ? '동기화 실패 · 저장된 글은 계속 읽을 수 있어요'
+        : _syncing
+        ? '동기화 중'
+        : switch (_newCount) {
+            null => '아직 동기화 결과가 없어요',
+            0 => '새 글 없음',
+            final count => '새 글 $count개',
+          };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          child: TextField(
+            controller: _search,
+            onChanged: (_) => setState(() {}),
+            decoration: InputDecoration(
+              labelText: '제목 또는 발신자 검색',
+              prefixIcon: const Icon(Icons.search),
+              suffixIcon: query.isEmpty ? null : IconButton(
+                onPressed: () => setState(_search.clear),
+                tooltip: '검색어 지우기',
+                icon: const Icon(Icons.clear),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+          child: Text(
+            time == null ? result : '$result · 마지막 동기화 ${articleDate(last!)} $time',
+            style: const TextStyle(color: mutedInk, fontSize: 12),
+          ),
+        ),
         SingleChildScrollView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
@@ -219,10 +279,21 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ],
           ),
         ),
+        if (visible.isEmpty && (query.isNotEmpty || _filter != ArticleFilter.all))
+          Align(
+            alignment: Alignment.centerRight,
+            child: TextButton(
+              onPressed: () => setState(() {
+                _search.clear();
+                _filter = ArticleFilter.all;
+              }),
+              child: const Text('필터 초기화'),
+            ),
+          ),
         Expanded(
           child: ArticleList(
             articles: visible,
-            emptyMessage: switch (_filter) {
+            emptyMessage: query.isNotEmpty ? '검색 조건에 맞는 글이 없습니다.' : switch (_filter) {
               ArticleFilter.all => _syncing ? '뉴스레터를 불러오는 중입니다.' : '저장된 글이 없습니다. 아래로 당겨 새로고침하세요.',
               ArticleFilter.unread => '안 읽은 글이 없습니다.',
               ArticleFilter.bookmarked => '북마크한 글이 없습니다.',

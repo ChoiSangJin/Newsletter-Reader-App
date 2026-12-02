@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -33,6 +34,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _busy = true;
   bool _bookmarkBusy = false;
   bool _showExternalImages = false;
+  int _offset = 0;
+  Timer? _positionTimer;
   String? _error;
 
   @override
@@ -43,12 +46,14 @@ class _ReaderScreenState extends State<ReaderScreen> {
   }
 
   Future<void> _load(int index) async {
+    _flushPosition();
     setState(() {
       _index = index;
       _busy = true;
       _error = null;
       _article = null;
       _showExternalImages = false;
+      _offset = 0;
     });
     try {
       final article = await widget.repository.article(widget.articles[index].uid);
@@ -58,12 +63,49 @@ class _ReaderScreenState extends State<ReaderScreen> {
         return;
       }
       await widget.repository.markRead(article);
-      if (mounted) setState(() => _article = article);
+      final offset = await widget.repository.readingPosition(article);
+      if (mounted) {
+        setState(() {
+          _offset = offset;
+          _article = article;
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = userError(error));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _onScroll(Article article, int offset) {
+    if (!mounted || _article?.uid != article.uid || offset == _offset) return;
+    _offset = offset;
+    _positionTimer?.cancel();
+    _positionTimer = Timer(const Duration(milliseconds: 300), _flushPosition);
+  }
+
+  void _flushPosition() {
+    final timer = _positionTimer;
+    timer?.cancel();
+    _positionTimer = null;
+    final article = _article;
+    if (timer != null && article != null) {
+      unawaited(_persistPosition(article, _offset));
+    }
+  }
+
+  Future<void> _persistPosition(Article article, int offset) async {
+    try {
+      await widget.repository.saveReadingPosition(article, offset);
+    } catch (_) {
+      // Losing a saved scroll position should not interrupt reading.
+    }
+  }
+
+  @override
+  void dispose() {
+    _flushPosition();
+    super.dispose();
   }
 
   Future<void> _bookmark() async {
@@ -133,6 +175,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
                     key: ValueKey((article.uid, _showExternalImages)),
                     html: article.htmlBody,
                     showExternalImages: _showExternalImages,
+                    initialOffset: _offset,
+                    onScroll: (offset) => _onScroll(article, offset),
                   ),
                 ),
               ],
@@ -171,11 +215,15 @@ class _ArticleWebView extends StatefulWidget {
   const _ArticleWebView({
     required this.html,
     required this.showExternalImages,
+    required this.initialOffset,
+    required this.onScroll,
     super.key,
   });
 
   final String html;
   final bool showExternalImages;
+  final int initialOffset;
+  final ValueChanged<int> onScroll;
 
   @override
   State<_ArticleWebView> createState() => _ArticleWebViewState();
@@ -197,6 +245,18 @@ class _ArticleWebViewState extends State<_ArticleWebView> {
       await controller.setJavaScriptMode(JavaScriptMode.disabled);
       await controller.setBackgroundColor(paper);
       await controller.setNavigationDelegate(NavigationDelegate(
+        onPageFinished: (_) async {
+          if (!mounted) return;
+          try {
+            await controller.scrollTo(0, widget.initialOffset);
+            if (!mounted) return;
+            await controller.setOnScrollPositionChange((change) {
+              if (mounted) widget.onScroll(max(0, change.y.round()));
+            });
+          } catch (_) {
+            // The platform view can be detached while the page is loading.
+          }
+        },
         onNavigationRequest: (request) {
           if (request.url == 'about:blank') return NavigationDecision.navigate;
           final uri = externalArticleLink(request.url);
