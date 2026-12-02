@@ -38,10 +38,13 @@ void main() {
     expect(enabled.querySelector('img')!.attributes['src'], 'https://cdn.example/photo.jpg');
     expect(enabled.querySelector('meta[name=referrer]')!.attributes['content'], 'no-referrer');
     expect(enabled.querySelectorAll('script, iframe, [onerror]'), isEmpty);
+    final blocked = parse(readerDocument(source));
+    expect(blocked.querySelector('img'), isNull);
+    expect(blocked.querySelector('.reader-hidden-image')?.text, '외부 이미지 숨김');
 
     for (final (document, expected) in [
       (enabled, 'img-src data: https:'),
-      (parse(readerDocument(source)), 'img-src data:'),
+      (blocked, 'img-src data:'),
     ]) {
       final policy = document
           .querySelector('meta[http-equiv=Content-Security-Policy]')!

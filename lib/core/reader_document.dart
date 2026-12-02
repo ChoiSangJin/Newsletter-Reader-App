@@ -1,3 +1,4 @@
+import 'package:html/dom.dart' show Element;
 import 'package:html/parser.dart' as html;
 
 Uri? externalArticleLink(String value) {
@@ -37,11 +38,19 @@ String readerDocument(String source, {bool showExternalImages = false}) {
         node.attributes['href'] = link.toString();
       }
     }
-    if (node.localName == 'img' && showExternalImages) {
+    if (node.localName == 'img') {
       final src = node.attributes['src']?.trim();
-      if (src != null && src.startsWith('//')) {
-        final uri = externalArticleLink('https:$src');
-        if (uri != null) node.attributes['src'] = uri.toString();
+      if (src == null || src.isEmpty || src.toLowerCase().startsWith('data:')) {
+        continue;
+      }
+      final uri = externalArticleLink(src.startsWith('//') ? 'https:$src' : src);
+      if (uri?.scheme == 'https' && showExternalImages) {
+        node.attributes['src'] = uri.toString();
+      } else if (uri != null) {
+        final alt = node.attributes['alt']?.trim();
+        node.replaceWith(Element.tag('span')
+          ..classes.add('reader-hidden-image')
+          ..text = alt == null || alt.isEmpty ? '외부 이미지 숨김' : '외부 이미지 숨김 · $alt');
       }
     }
   }
@@ -68,6 +77,8 @@ img { height: auto !important; }
 table { width: 100% !important; }
 pre { white-space: pre-wrap; }
 a { color: #306D29; }
+.reader-hidden-image { display: inline-block; color: #4A5D46; background: #E7E1B1;
+                       padding: 4px 8px; border-radius: 4px; font-size: 0.85em; }
 </style>
 </head>
 <body>$body</body>

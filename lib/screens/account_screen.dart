@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/reader_theme.dart';
 import '../core/ui_messages.dart';
+import '../data/article.dart';
 import '../data/mail_account.dart';
 import '../data/newsletter_repository.dart';
 
@@ -26,6 +27,7 @@ class _AccountScreenState extends State<AccountScreen> {
   MailCredentials? _verified;
   List<String> _mailboxes = const [];
   String? _mailbox;
+  Future<List<Article>>? _preview;
   String? _error;
   bool _busy = false;
 
@@ -42,6 +44,7 @@ class _AccountScreenState extends State<AccountScreen> {
       _verified = null;
       _mailboxes = const [];
       _mailbox = null;
+      _preview = null;
       _error = null;
     });
   }
@@ -57,6 +60,7 @@ class _AccountScreenState extends State<AccountScreen> {
       _verified = null;
       _mailboxes = const [];
       _mailbox = null;
+      _preview = null;
       _error = null;
     });
     try {
@@ -72,6 +76,17 @@ class _AccountScreenState extends State<AccountScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  void _selectMailbox(String? mailbox) {
+    final credentials = _verified;
+    setState(() {
+      _mailbox = mailbox;
+      _error = null;
+      _preview = credentials == null || mailbox == null
+          ? null
+          : widget.repository.previewMailbox(credentials, mailbox);
+    });
   }
 
   Future<void> _connect() async {
@@ -122,8 +137,9 @@ class _AccountScreenState extends State<AccountScreen> {
                       Text('네이버 메일함 연결', style: style.titleLarge),
                       const SizedBox(height: 12),
                       const Text(
-                        '네이버 메일 환경설정에서 IMAP을 켜세요. 네이버 계정의 '
-                        '2단계 인증 설정에서 애플리케이션 비밀번호를 발급한 뒤 입력하세요.',
+                        '1. 네이버 메일 환경설정에서 IMAP/SMTP를 사용으로 바꾸세요.\n'
+                        '2. 네이버 2단계 인증에서 앱 비밀번호를 발급해 입력하세요.\n'
+                        '3. 가져올 메일함을 선택하고 최근 메일을 확인하세요.',
                         style: TextStyle(color: mutedInk, height: 1.55),
                       ),
                       const SizedBox(height: 24),
@@ -162,11 +178,20 @@ class _AccountScreenState extends State<AccountScreen> {
                       if (_error case final error?)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(error, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                              TextButton(
+                                onPressed: _busy ? null : _verified == null ? _verify : _connect,
+                                child: const Text('다시 시도'),
+                              ),
+                            ],
+                          ),
                         ),
                       if (_verified != null) ...[
                         const SizedBox(height: 20),
-                        const Text('뉴스레터가 모인 메일함 하나를 선택하세요.'),
+                        const Text('선택한 메일함의 메일을 가져옵니다.'),
                         const SizedBox(height: 10),
                         DropdownButtonFormField<String>(
                           key: ValueKey(_mailboxes),
@@ -177,13 +202,49 @@ class _AccountScreenState extends State<AccountScreen> {
                             for (final box in _mailboxes)
                               DropdownMenuItem(value: box, child: Text(box, overflow: TextOverflow.ellipsis)),
                           ],
-                          onChanged: _busy ? null : (value) => setState(() => _mailbox = value),
+                          onChanged: _busy ? null : _selectMailbox,
                         ),
                         const SizedBox(height: 10),
-                        FilledButton(
-                          onPressed: _busy || _mailbox == null ? null : _connect,
-                          child: const Text('이 메일함으로 시작'),
-                        ),
+                        if (_preview != null)
+                          FutureBuilder<List<Article>>(
+                            key: ValueKey(_mailbox),
+                            future: _preview,
+                            builder: (context, snapshot) {
+                              if (snapshot.connectionState != ConnectionState.done) {
+                                return const LinearProgressIndicator();
+                              }
+                              if (snapshot.hasError) {
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(userError(snapshot.error!)),
+                                    TextButton(
+                                      onPressed: () => _selectMailbox(_mailbox),
+                                      child: const Text('미리보기 다시 시도'),
+                                    ),
+                                  ],
+                                );
+                              }
+                              final articles = snapshot.data ?? const <Article>[];
+                              return Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Text(articles.isEmpty ? '이 메일함은 비어 있습니다.' : '최근 메일 미리보기'),
+                                  for (final article in articles)
+                                    ListTile(
+                                      dense: true,
+                                      contentPadding: EdgeInsets.zero,
+                                      title: Text(article.subject, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                      subtitle: Text(article.senderName, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    ),
+                                  FilledButton(
+                                    onPressed: _busy ? null : _connect,
+                                    child: const Text('이 메일함으로 시작'),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
                       ],
                     ],
                   ),

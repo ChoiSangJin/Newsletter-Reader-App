@@ -162,4 +162,4 @@ jobs:
             'app-arm64-v8a-release.apk#편지숲 Android arm64 APK' \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "편지숲 $GITHUB_REF_NAME" \
-            --notes "읽기 화면에서 현재 글의 외부 이미지를 선택적으로 불러올 수 있습니다. 외부 이미지는 기본 차단됩니다."
+            --notes "메일 연결 안내, 메일함 미리보기, 피드 검색, 읽던 위치 저장과 동기화 상태를 개선했습니다."

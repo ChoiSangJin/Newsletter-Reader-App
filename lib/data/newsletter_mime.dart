@@ -16,7 +16,8 @@ class NewsletterMime {
   static final _imapDate = RegExp(r'^(\d{1,2})-([a-zA-Z]{3})-(\d{4}) ');
 
   Article article(MimeMessage message, int uid, String mailbox) {
-    final from = _recover(() => message.from?.firstOrNull);
+    final from = _recover(() =>
+        message.from?.firstOrNull ?? message.envelope?.from?.firstOrNull);
     final email = from?.email.trim() ?? '';
     final sender = _header(from?.personalName)?.trim();
     final subject = _header(_recover(() => message.getHeaderValue('subject')));
