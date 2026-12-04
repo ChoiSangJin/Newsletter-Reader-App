@@ -162,4 +162,4 @@ jobs:
             'app-arm64-v8a-release.apk#편지숲 Android arm64 APK' \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "편지숲 $GITHUB_REF_NAME" \
-            --notes "읽기 모드에서 뉴스레터 본문이 가운데 좁은 열에 갇히던 문제를 수정했습니다."
+            --notes "읽기 모드를 제거했습니다. 뉴스레터의 원본 표와 스타일을 유지하면서 글자 크기를 세 단계로 조절할 수 있습니다. 외부 이미지는 글마다 선택할 수 있습니다."

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
+import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../core/reader_document.dart';
 import '../core/reader_theme.dart';
@@ -11,6 +12,17 @@ import '../core/ui_messages.dart';
 import '../data/article.dart';
 import '../data/newsletter_repository.dart';
 import '../widgets/article_list.dart';
+
+enum _ReaderTextSize {
+  small(90, '작게'),
+  standard(100, '기본'),
+  large(120, '크게');
+
+  const _ReaderTextSize(this.percent, this.label);
+
+  final int percent;
+  final String label;
+}
 
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
@@ -34,8 +46,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _busy = true;
   bool _bookmarkBusy = false;
   bool _showExternalImages = false;
-  bool _readingMode = true;
-  ReaderTextSize _textSize = ReaderTextSize.standard;
+  _ReaderTextSize _textSize = _ReaderTextSize.standard;
   int _offset = 0;
   Timer? _positionTimer;
   String? _error;
@@ -133,30 +144,16 @@ class _ReaderScreenState extends State<ReaderScreen> {
       appBar: AppBar(
         title: const Text('뉴스레터 읽기'),
         actions: [
-          PopupMenuButton<bool>(
-            tooltip: '보기 방식',
-            initialValue: _readingMode,
-            onSelected: (value) => setState(() => _readingMode = value),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: true, child: Text('읽기 모드')),
-              PopupMenuItem(value: false, child: Text('원본')),
+          PopupMenuButton<_ReaderTextSize>(
+            tooltip: '글자 크기',
+            icon: const Icon(Icons.text_fields),
+            initialValue: _textSize,
+            onSelected: (value) => setState(() => _textSize = value),
+            itemBuilder: (_) => [
+              for (final size in _ReaderTextSize.values)
+                PopupMenuItem(value: size, child: Text(size.label)),
             ],
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              child: Center(child: Text(_readingMode ? '읽기 모드' : '원본')),
-            ),
           ),
-          if (_readingMode)
-            PopupMenuButton<ReaderTextSize>(
-              tooltip: '글자 크기',
-              icon: const Icon(Icons.text_fields),
-              initialValue: _textSize,
-              onSelected: (value) => setState(() => _textSize = value),
-              itemBuilder: (_) => [
-                for (final size in ReaderTextSize.values)
-                  PopupMenuItem(value: size, child: Text(size.label)),
-              ],
-            ),
         ],
       ),
       body: _busy
@@ -202,10 +199,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const Divider(height: 1),
                 Expanded(
                   child: _ArticleWebView(
-                    key: ValueKey((article.uid, _showExternalImages, _readingMode, _textSize)),
+                    key: ValueKey((article.uid, _showExternalImages, _textSize)),
                     html: article.htmlBody,
                     showExternalImages: _showExternalImages,
-                    readingMode: _readingMode,
                     textSize: _textSize,
                     initialOffset: _offset,
                     onScroll: (offset) => _onScroll(article, offset),
@@ -247,7 +243,6 @@ class _ArticleWebView extends StatefulWidget {
   const _ArticleWebView({
     required this.html,
     required this.showExternalImages,
-    required this.readingMode,
     required this.textSize,
     required this.initialOffset,
     required this.onScroll,
@@ -256,8 +251,7 @@ class _ArticleWebView extends StatefulWidget {
 
   final String html;
   final bool showExternalImages;
-  final bool readingMode;
-  final ReaderTextSize textSize;
+  final _ReaderTextSize textSize;
   final int initialOffset;
   final ValueChanged<int> onScroll;
 
@@ -279,7 +273,11 @@ class _ArticleWebViewState extends State<_ArticleWebView> {
     try {
       final controller = WebViewController();
       await controller.setJavaScriptMode(JavaScriptMode.disabled);
-      await controller.setBackgroundColor(paper);
+      await controller.setBackgroundColor(Colors.white);
+      final platform = controller.platform;
+      if (platform is AndroidWebViewController) {
+        await platform.setTextZoom(widget.textSize.percent);
+      }
       await controller.setNavigationDelegate(NavigationDelegate(
         onPageFinished: (_) async {
           if (!mounted) return;
@@ -303,8 +301,6 @@ class _ArticleWebViewState extends State<_ArticleWebView> {
       await controller.loadHtmlString(readerDocument(
         widget.html,
         showExternalImages: widget.showExternalImages,
-        readingMode: widget.readingMode,
-        textSize: widget.textSize,
       ));
       if (mounted) setState(() => _controller = controller);
     } catch (_) {
