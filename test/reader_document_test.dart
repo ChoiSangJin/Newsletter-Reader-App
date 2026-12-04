@@ -29,45 +29,27 @@ void main() {
     }
   });
 
-  test('reading mode stacks email layout cells and preserves nested data tables', () {
+  test('preserves publisher table columns, widths and colors', () {
     const source = '''
+<style>#data td { color: purple; }</style>
+<body style="background: white">
 <table id="outer" width="600">
   <colgroup><col><col><col></colgroup>
-  <tr><td></td><td><p>가운데 칸에 들어 있던 본문</p>
-    <table id="data"><tr><th>항목</th><th>값</th></tr>
-      <tr><td>뉴스레터</td><td>3개</td></tr>
+  <tr><td></td><td>
+    <table id="data">
+      <tr><td>S&amp;P 500</td><td>7,405.98</td>
+        <td style="color: red">▲ +0.06%</td></tr>
     </table>
   </td><td></td></tr>
-</table>''';
-    final reader = parse(readerDocument(source));
-    expect(reader.querySelector('#outer')!.attributes, contains('data-reader-layout'));
-    expect(reader.querySelector('#data')!.attributes, isNot(contains('data-reader-layout')));
-    expect(reader.querySelector('#outer p')!.text, '가운데 칸에 들어 있던 본문');
-    expect(reader.head!.text, contains('display: block; box-sizing: border-box; width: 100%'));
-    expect(reader.head!.text, isNot(contains('table-layout: fixed')));
-    final original = parse(readerDocument(source, readingMode: false));
+</table></body>''';
+    final original = parse(readerDocument(source));
+    final cells = original.querySelector('#data tr')!.children;
+    expect(cells.map((cell) => cell.text), ['S&P 500', '7,405.98', '▲ +0.06%']);
+    expect(cells.last.attributes['style'], 'color: red');
     expect(original.querySelector('#outer')!.attributes['width'], '600');
-    expect(original.querySelector('[data-reader-layout]'), isNull);
-  });
-
-  test('reading mode replaces publisher typography and background', () {
-    const source = '''
-<style>td { background: white !important }</style>
-<body style="background: white">
-<table width="600"><tr><td bgcolor="#fff" style="color: purple">
-<h2>소제목</h2><strong>강조</strong><a href="https://example.com">링크</a>
-</td></tr></table></body>''';
-    final reader = parse(readerDocument(source, textSize: ReaderTextSize.large));
-    expect(reader.querySelector('td')!.attributes, isEmpty);
-    expect(reader.body!.attributes['style'], isNull);
-    expect(reader.querySelector('table')!.attributes['width'], isNull);
-    expect(reader.head!.text, contains('font-size: 20px'));
-    expect(reader.head!.text, isNot(contains('background: white')));
-    expect(reader.querySelector('strong')!.text, '강조');
-    final original = parse(readerDocument(source, readingMode: false));
     expect(original.body!.attributes['style'], 'background: white');
-    expect(original.querySelector('td')!.attributes['style'], 'color: purple');
-    expect(original.querySelector('td')!.attributes['bgcolor'], '#fff');
+    expect(original.head!.text, contains('#data td { color: purple; }'));
+    expect(original.head!.text, isNot(contains('table-layout: fixed')));
     expect(original.querySelector('meta[http-equiv=Content-Security-Policy]')!
         .attributes['content'], contains('img-src data:;'));
   });
