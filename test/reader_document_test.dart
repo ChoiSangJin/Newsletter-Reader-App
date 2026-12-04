@@ -29,6 +29,28 @@ void main() {
     }
   });
 
+  test('reading mode replaces publisher typography and background', () {
+    const source = '''
+<style>td { background: white !important }</style>
+<body style="background: white">
+<table width="600"><tr><td bgcolor="#fff" style="color: purple">
+<h2>소제목</h2><strong>강조</strong><a href="https://example.com">링크</a>
+</td></tr></table></body>''';
+    final reader = parse(readerDocument(source, textSize: ReaderTextSize.large));
+    expect(reader.querySelector('td')!.attributes, isEmpty);
+    expect(reader.body!.attributes['style'], isNull);
+    expect(reader.querySelector('table')!.attributes['width'], isNull);
+    expect(reader.head!.text, contains('font-size: 20px'));
+    expect(reader.head!.text, isNot(contains('background: white')));
+    expect(reader.querySelector('strong')!.text, '강조');
+    final original = parse(readerDocument(source, readingMode: false));
+    expect(original.body!.attributes['style'], 'background: white');
+    expect(original.querySelector('td')!.attributes['style'], 'color: purple');
+    expect(original.querySelector('td')!.attributes['bgcolor'], '#fff');
+    expect(original.querySelector('meta[http-equiv=Content-Security-Policy]')!
+        .attributes['content'], contains('img-src data:;'));
+  });
+
   test('opting in allows HTTPS images only for that document', () {
     const source = '''
 <img src="//cdn.example/photo.jpg" onerror="alert(1)">
