@@ -34,6 +34,8 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _busy = true;
   bool _bookmarkBusy = false;
   bool _showExternalImages = false;
+  bool _readingMode = true;
+  ReaderTextSize _textSize = ReaderTextSize.standard;
   int _offset = 0;
   Timer? _positionTimer;
   String? _error;
@@ -128,7 +130,35 @@ class _ReaderScreenState extends State<ReaderScreen> {
     final article = _article;
     final enabled = !_busy && !_bookmarkBusy;
     return Scaffold(
-      appBar: AppBar(title: const Text('뉴스레터 읽기')),
+      appBar: AppBar(
+        title: const Text('뉴스레터 읽기'),
+        actions: [
+          PopupMenuButton<bool>(
+            tooltip: '보기 방식',
+            initialValue: _readingMode,
+            onSelected: (value) => setState(() => _readingMode = value),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: true, child: Text('읽기 모드')),
+              PopupMenuItem(value: false, child: Text('원본')),
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: Center(child: Text(_readingMode ? '읽기 모드' : '원본')),
+            ),
+          ),
+          if (_readingMode)
+            PopupMenuButton<ReaderTextSize>(
+              tooltip: '글자 크기',
+              icon: const Icon(Icons.text_fields),
+              initialValue: _textSize,
+              onSelected: (value) => setState(() => _textSize = value),
+              itemBuilder: (_) => [
+                for (final size in ReaderTextSize.values)
+                  PopupMenuItem(value: size, child: Text(size.label)),
+              ],
+            ),
+        ],
+      ),
       body: _busy
           ? const Center(child: CircularProgressIndicator())
           : article == null
@@ -172,9 +202,11 @@ class _ReaderScreenState extends State<ReaderScreen> {
                 const Divider(height: 1),
                 Expanded(
                   child: _ArticleWebView(
-                    key: ValueKey((article.uid, _showExternalImages)),
+                    key: ValueKey((article.uid, _showExternalImages, _readingMode, _textSize)),
                     html: article.htmlBody,
                     showExternalImages: _showExternalImages,
+                    readingMode: _readingMode,
+                    textSize: _textSize,
                     initialOffset: _offset,
                     onScroll: (offset) => _onScroll(article, offset),
                   ),
@@ -215,6 +247,8 @@ class _ArticleWebView extends StatefulWidget {
   const _ArticleWebView({
     required this.html,
     required this.showExternalImages,
+    required this.readingMode,
+    required this.textSize,
     required this.initialOffset,
     required this.onScroll,
     super.key,
@@ -222,6 +256,8 @@ class _ArticleWebView extends StatefulWidget {
 
   final String html;
   final bool showExternalImages;
+  final bool readingMode;
+  final ReaderTextSize textSize;
   final int initialOffset;
   final ValueChanged<int> onScroll;
 
@@ -267,6 +303,8 @@ class _ArticleWebViewState extends State<_ArticleWebView> {
       await controller.loadHtmlString(readerDocument(
         widget.html,
         showExternalImages: widget.showExternalImages,
+        readingMode: widget.readingMode,
+        textSize: widget.textSize,
       ));
       if (mounted) setState(() => _controller = controller);
     } catch (_) {
