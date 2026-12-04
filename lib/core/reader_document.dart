@@ -23,6 +23,22 @@ enum ReaderTextSize {
   final String label;
 }
 
+bool _isLayoutTable(Element table) {
+  final role = table.attributes['role']?.trim().toLowerCase();
+  if (role == 'presentation' || role == 'none') return true;
+  if (role == 'table' || role == 'grid' || role == 'treegrid') return false;
+  if (table.children.any((child) => child.localName == 'caption')) return false;
+  // Headers inside a nested data table do not make its wrapper a data table.
+  for (final header in table.querySelectorAll('th')) {
+    var owner = header.parent;
+    while (owner != null && owner.localName != 'table') {
+      owner = owner.parent;
+    }
+    if (identical(owner, table)) return false;
+  }
+  return true;
+}
+
 String readerDocument(
   String source, {
   bool showExternalImages = false,
@@ -39,6 +55,11 @@ String readerDocument(
   if (readingMode) {
     for (final node in document.querySelectorAll('style')) {
       node.remove();
+    }
+    for (final table in document.querySelectorAll('table')) {
+      // Use an app-owned marker, independent of publisher-supplied attributes.
+      table.attributes.remove('data-reader-layout');
+      if (_isLayoutTable(table)) table.attributes['data-reader-layout'] = '';
     }
   }
   for (final node in document.querySelectorAll('*')) {
@@ -95,8 +116,17 @@ p, blockquote, ul, ol { margin-block: 0.7em 1em; }
 h1, h2, h3, h4, h5, h6 { color: #0D530E; line-height: 1.35;
                          margin-block: 1.1em 0.45em; }
 a { text-decoration: underline; text-underline-offset: 0.16em; }
-table { border-collapse: collapse; table-layout: fixed; }
+table { border-collapse: collapse; }
 td, th { overflow-wrap: anywhere; }
+table[data-reader-layout],
+table[data-reader-layout] > :is(thead, tbody, tfoot, tr),
+table[data-reader-layout] > :is(thead, tbody, tfoot) > tr,
+table[data-reader-layout] > tr > :is(td, th),
+table[data-reader-layout] > :is(thead, tbody, tfoot) > tr > :is(td, th) {
+  display: block; box-sizing: border-box; width: 100% !important;
+  margin: 0; padding: 0;
+}
+table[data-reader-layout] > :is(colgroup, col) { display: none; }
 ''' : '';
   return '''
 <!doctype html>

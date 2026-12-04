@@ -29,6 +29,27 @@ void main() {
     }
   });
 
+  test('reading mode stacks email layout cells and preserves nested data tables', () {
+    const source = '''
+<table id="outer" width="600">
+  <colgroup><col><col><col></colgroup>
+  <tr><td></td><td><p>가운데 칸에 들어 있던 본문</p>
+    <table id="data"><tr><th>항목</th><th>값</th></tr>
+      <tr><td>뉴스레터</td><td>3개</td></tr>
+    </table>
+  </td><td></td></tr>
+</table>''';
+    final reader = parse(readerDocument(source));
+    expect(reader.querySelector('#outer')!.attributes, contains('data-reader-layout'));
+    expect(reader.querySelector('#data')!.attributes, isNot(contains('data-reader-layout')));
+    expect(reader.querySelector('#outer p')!.text, '가운데 칸에 들어 있던 본문');
+    expect(reader.head!.text, contains('display: block; box-sizing: border-box; width: 100%'));
+    expect(reader.head!.text, isNot(contains('table-layout: fixed')));
+    final original = parse(readerDocument(source, readingMode: false));
+    expect(original.querySelector('#outer')!.attributes['width'], '600');
+    expect(original.querySelector('[data-reader-layout]'), isNull);
+  });
+
   test('reading mode replaces publisher typography and background', () {
     const source = '''
 <style>td { background: white !important }</style>
