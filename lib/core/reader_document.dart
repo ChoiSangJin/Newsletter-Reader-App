@@ -84,7 +84,7 @@ String readerDocument(
   final styles = document.head?.querySelectorAll('style')
       .map((style) => style.outerHtml)
       .join('\n') ?? '';
-  final body = document.body?.innerHtml ?? '';
+  final body = document.body?.outerHtml ?? '<body></body>';
   final imageSources = showExternalImages ? 'data: https:' : 'data:';
   final readingStyles = readingMode ? '''
 html, body { background: #FBF5DD; }
@@ -121,6 +121,6 @@ a { color: #306D29; }
 $readingStyles
 </style>
 </head>
-<body>$body</body>
+$body
 </html>''';
 }
