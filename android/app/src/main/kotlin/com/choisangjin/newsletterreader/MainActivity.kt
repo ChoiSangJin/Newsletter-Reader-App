@@ -43,7 +43,12 @@ class MainActivity : FlutterActivity() {
                         try {
                             awaitTask(translator.downloadModelIfNeeded())
                         } catch (error: MlKitException) {
-                            if (error.errorCode !in transientDownloadErrors) throw error
+                            val reason = downloadReason(error)
+                            if (error.errorCode !in transientDownloadErrors &&
+                                (reason == null || (reason !in 500..599 && reason !in retryableDownloadReasons))
+                            ) {
+                                throw error
+                            }
                             awaitTask(translator.downloadModelIfNeeded())
                         }
                         stage = "inference"
@@ -63,7 +68,11 @@ class MainActivity : FlutterActivity() {
                     runOnUiThread { result.success(translated) }
                 } catch (error: Exception) {
                     val code = (error as? MlKitException)?.errorCode
-                    runOnUiThread { result.error("translation_$stage", null, code) }
+                    val detail = mapOf(
+                        "code" to code,
+                        "downloadReason" to if (stage == "download") downloadReason(error) else null,
+                    )
+                    runOnUiThread { result.error("translation_$stage", null, detail) }
                 }
             }
         }
@@ -76,12 +85,20 @@ class MainActivity : FlutterActivity() {
             throw (error.cause as? MlKitException ?: error)
         }
 
+    // ML Kit wraps Android DownloadManager failures as INTERNAL. Only expose
+    // the numeric reason, never the exception message or newsletter text.
+    private fun downloadReason(error: Exception): Int? =
+        androidDownloadError.find(error.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+
     override fun onDestroy() {
         translationWorker.shutdownNow()
         super.onDestroy()
     }
 
     private companion object {
+        val androidDownloadError =
+            Regex("error code: ([0-9]+) from Android DownloadManager")
+        val retryableDownloadReasons = setOf(408, 429, 1004, 1008)
         val transientDownloadErrors = setOf(
             MlKitException.NETWORK_ISSUE,
             MlKitException.UNAVAILABLE,

@@ -145,19 +145,26 @@ class _ReaderScreenState extends State<ReaderScreen> {
       });
     } on PlatformException catch (error) {
       if (mounted && _translationRequest == request) {
-        final message = switch ((error.code, error.details)) {
+        final details = error.details;
+        final code = details is Map ? details['code'] : null;
+        final reason = details is Map ? details['downloadReason'] : null;
+        final message = switch ((error.code, code)) {
           ('translation_download', 101) => '저장 공간이 부족해 번역 모델을 받을 수 없습니다.',
           ('translation_download', _) => '번역 모델을 받을 수 없습니다. Wi-Fi에 연결한 뒤 다시 시도해 주세요.',
           ('translation_setup', _) => '이 기기에서 번역을 시작할 수 없습니다. 앱을 다시 열어 주세요.',
           _ => '번역 모델이 본문을 처리하지 못했습니다. 다시 시도해 주세요.',
         };
-        final code = error.details;
         final reference = switch (error.code) {
           'translation_download' => 'D',
           'translation_setup' => 'S',
           _ => 'T',
         };
-        showMessage(context, '$message ($reference${code is int ? code : ''})');
+        final diagnostic = [
+          reference,
+          if (code is int) code.toString(),
+          if (reason is int) '-$reason',
+        ].join();
+        showMessage(context, '$message ($diagnostic)');
       }
     } catch (_) {
       if (mounted && _translationRequest == request) {
