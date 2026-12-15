@@ -1,26 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+log="${RUNNER_TEMP}/translation-emulator.log"
+report_failure() {
+  local status=$?
+  trap - ERR
+  local output
+  output=$( {
+    echo "Translation emulator check failed at line $1 (exit $status)."
+    if [[ -f "$log" ]]; then tail -18 "$log"; fi
+    timeout 8 adb logcat -d -s flutter:I AndroidRuntime:E ComponentDiscovery:W | tail -25
+  } 2>&1 ) || true
+  output=${output//%/%25}
+  output=${output//$'\r'/%0D}
+  output=${output//$'\n'/%0A}
+  printf '::error title=Android translation smoke test::%s\n' "$output"
+  exit "$status"
+}
+set -E
+trap 'report_failure "$LINENO"' ERR
+
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager 'emulator' "$image"
 sudo chmod a+rw /dev/kvm
 printf 'no\n' | avdmanager create avd --name translation-smoke --package "$image" --force
 "$ANDROID_HOME/emulator/emulator" -avd translation-smoke -no-window -no-audio \
-  -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"${RUNNER_TEMP}/translation-emulator.log" 2>&1 &
+  -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$log" 2>&1 &
 emulator_pid=$!
 trap 'kill "$emulator_pid" 2>/dev/null || true' EXIT
 
 flutter build apk --release --target-platform android-x64 \
   --target .github/scripts/translation_smoke.dart
-if ! timeout 180 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 2; done'; then
-  tail -80 "${RUNNER_TEMP}/translation-emulator.log"
-  exit 1
-fi
+export emulator_pid
+timeout 240 bash -c '
+  until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do
+    kill -0 "$emulator_pid" || exit 1
+    sleep 2
+  done
+'
 
 adb install build/app/outputs/flutter-apk/app-release.apk
 adb logcat -c
 adb shell am start -W -n com.choisangjin.newsletterreader/.MainActivity
-if ! timeout 240 bash -c '
+timeout 240 bash -c '
   while true; do
     result=$(adb logcat -d -s flutter:I | sed -n "/TRANSLATION_SMOKE_/p")
     if [[ -n "$result" ]]; then
@@ -30,7 +52,4 @@ if ! timeout 240 bash -c '
     fi
     sleep 2
   done
-'; then
-  adb logcat -d -s flutter:E AndroidRuntime:E ComponentDiscovery:W
-  exit 1
-fi
+'
