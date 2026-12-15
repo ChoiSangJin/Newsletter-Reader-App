@@ -150,7 +150,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
         final reason = details is Map ? details['downloadReason'] : null;
         final message = switch ((error.code, code)) {
           ('translation_download', 101) => '저장 공간이 부족해 번역 모델을 받을 수 없습니다.',
-          ('translation_download', _) => '번역 모델을 받을 수 없습니다. Wi-Fi에 연결한 뒤 다시 시도해 주세요.',
+          ('translation_download', _) => '번역 모델을 받을 수 없습니다. 모바일 데이터나 Wi-Fi 연결을 확인한 뒤 다시 시도해 주세요.',
           ('translation_setup', _) => '이 기기에서 번역을 시작할 수 없습니다. 앱을 다시 열어 주세요.',
           _ => '번역 모델이 본문을 처리하지 못했습니다. 다시 시도해 주세요.',
         };
