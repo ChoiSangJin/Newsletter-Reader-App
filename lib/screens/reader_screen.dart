@@ -8,6 +8,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 
 import '../core/reader_document.dart';
 import '../core/reader_theme.dart';
+import '../core/reader_translation.dart';
 import '../core/ui_messages.dart';
 import '../data/article.dart';
 import '../data/newsletter_repository.dart';
@@ -46,6 +47,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
   bool _busy = true;
   bool _bookmarkBusy = false;
   bool _showExternalImages = false;
+  bool _showTranslation = false;
+  Object? _translationRequest;
+  ({String subject, String body})? _translation;
   _ReaderTextSize _textSize = _ReaderTextSize.standard;
   int _offset = 0;
   Timer? _positionTimer;
@@ -66,6 +70,9 @@ class _ReaderScreenState extends State<ReaderScreen> {
       _error = null;
       _article = null;
       _showExternalImages = false;
+      _showTranslation = false;
+      _translationRequest = null;
+      _translation = null;
       _offset = 0;
     });
     try {
@@ -121,6 +128,31 @@ class _ReaderScreenState extends State<ReaderScreen> {
     super.dispose();
   }
 
+  Future<void> _toggleTranslation(Article article) async {
+    if (_translation != null) {
+      setState(() => _showTranslation = !_showTranslation);
+      return;
+    }
+    final request = Object();
+    setState(() => _translationRequest = request);
+    try {
+      final translation = await translateNewsletter(article.subject, article.htmlBody);
+      if (!mounted || _translationRequest != request) return;
+      setState(() {
+        _translation = translation;
+        _showTranslation = true;
+      });
+    } catch (_) {
+      if (mounted && _translationRequest == request) {
+        showMessage(context, '번역할 수 없습니다. 처음 사용하는 경우 인터넷에 연결한 뒤 다시 시도해 주세요.');
+      }
+    } finally {
+      if (mounted && _translationRequest == request) {
+        setState(() => _translationRequest = null);
+      }
+    }
+  }
+
   Future<void> _bookmark() async {
     final article = _article;
     if (article == null || _bookmarkBusy) return;
@@ -139,6 +171,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
   @override
   Widget build(BuildContext context) {
     final article = _article;
+    final translation = _showTranslation ? _translation : null;
     final enabled = !_busy && !_bookmarkBusy;
     return Scaffold(
       appBar: AppBar(
@@ -176,7 +209,7 @@ class _ReaderScreenState extends State<ReaderScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(article.subject,
+                      Text(translation?.subject ?? article.subject,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
@@ -184,23 +217,39 @@ class _ReaderScreenState extends State<ReaderScreen> {
                       const SizedBox(height: 6),
                       Text('${article.senderName} · ${articleDate(article.receivedAt)}',
                         maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: mutedInk)),
-                      if (!_showExternalImages)
-                        Tooltip(
-                          message: '이미지 요청으로 발신자가 열람을 알 수 있습니다.',
-                          child: TextButton.icon(
-                            onPressed: () => setState(() => _showExternalImages = true),
-                            icon: const Icon(Icons.image_outlined),
-                            label: const Text('이 글의 외부 이미지 보기'),
+                      Wrap(
+                        spacing: 4,
+                        children: [
+                          if (!_showExternalImages)
+                            Tooltip(
+                              message: '이미지 요청으로 발신자가 열람을 알 수 있습니다.',
+                              child: TextButton.icon(
+                                onPressed: () => setState(() => _showExternalImages = true),
+                                icon: const Icon(Icons.image_outlined),
+                                label: const Text('이미지 보기'),
+                              ),
+                            ),
+                          TextButton.icon(
+                            onPressed: _translationRequest == null
+                                ? () => _toggleTranslation(article)
+                                : null,
+                            icon: const Icon(Icons.translate),
+                            label: Text(switch ((_translationRequest != null, _showTranslation)) {
+                              (true, _) => '번역 중…',
+                              (false, true) => '원문 보기',
+                              _ => '한국어로 번역',
+                            }),
                           ),
-                        ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
                 const Divider(height: 1),
                 Expanded(
                   child: _ArticleWebView(
-                    key: ValueKey((article.uid, _showExternalImages, _textSize)),
-                    html: article.htmlBody,
+                    key: ValueKey((article.uid, _showExternalImages, _textSize, _showTranslation)),
+                    html: translation?.body ?? article.htmlBody,
                     showExternalImages: _showExternalImages,
                     textSize: _textSize,
                     initialOffset: _offset,
