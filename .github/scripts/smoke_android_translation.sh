@@ -23,7 +23,12 @@ trap 'report_failure "$LINENO"' ERR
 image='system-images;android-35;google_apis;x86_64'
 sdkmanager 'emulator' "$image"
 sudo chmod a+rw /dev/kvm
-printf 'no\n' | avdmanager create avd --name translation-smoke --package "$image" --force
+# Match the emulator's lookup path with the directory avdmanager writes.
+export ANDROID_AVD_HOME="${RUNNER_TEMP}/translation-avd"
+mkdir -p "$ANDROID_AVD_HOME"
+printf 'no\n' | avdmanager create avd --name translation-smoke --package "$image" \
+  --path "$ANDROID_AVD_HOME/translation-smoke.avd" --force
+test -f "$ANDROID_AVD_HOME/translation-smoke.ini"
 "$ANDROID_HOME/emulator/emulator" -avd translation-smoke -no-window -no-audio \
   -no-boot-anim -no-snapshot -gpu swiftshader_indirect >"$log" 2>&1 &
 emulator_pid=$!
