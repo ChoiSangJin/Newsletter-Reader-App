@@ -54,6 +54,10 @@ jobs:
         if: github.event_name == 'pull_request'
         run: bash .github/scripts/check_flutter.sh flutter build apk --debug --target-platform android-arm64
 
+      - name: Smoke-test translation in a minified Android APK
+        if: github.event_name == 'pull_request'
+        run: bash .github/scripts/smoke_android_translation.sh
+
       - name: Sign and build arm64 APK
         if: github.event_name != 'pull_request'
         env:
@@ -162,4 +166,4 @@ jobs:
             'app-arm64-v8a-release.apk#편지숲 Android arm64 APK' \
             --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
             --title "편지숲 $GITHUB_REF_NAME" \
-            --notes "번역 모델 다운로드 중 일시적인 연결 오류를 재시도하고, 실패한 단계를 화면에 표시합니다. 번역 모델이 문단을 거부하면 더 작은 단위로 다시 시도합니다."
+            --notes "서명된 Android 앱에서 번역기가 시작되지 않던 문제를 수정했습니다."
