@@ -48,4 +48,34 @@ void main() {
     expect(document.querySelector('p')!.text, '안녕 세계');
     expect(document.querySelector('strong')!.text, '세계');
   });
+  test('keeps translating when the native model rejects one paragraph', () async {
+    final result = await translateNewsletter(
+      'Hello',
+      '<p>Read <strong>the story</strong></p><p>Untranslatable</p>',
+      translate: (texts) async => [
+        for (final text in texts)
+          switch (text) {
+            'Hello' => '안녕',
+            'Read' => '읽기',
+            'the story' => '기사',
+            _ => null,
+          },
+      ],
+    );
+    expect(result.subject, '안녕');
+    final document = parse(result.body);
+    expect(document.querySelector('strong')!.text, '기사');
+    expect(document.querySelectorAll('p').last.text, 'Untranslatable');
+  });
+
+  test('reports failure when the model rejects all text', () async {
+    await expectLater(
+      translateNewsletter(
+        'Hello',
+        '<p>World</p>',
+        translate: (texts) async => [for (final _ in texts) null],
+      ),
+      throwsFormatException,
+    );
+  });
 }

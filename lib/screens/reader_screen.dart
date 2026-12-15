@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -142,9 +143,32 @@ class _ReaderScreenState extends State<ReaderScreen> {
         _translation = translation;
         _showTranslation = true;
       });
+    } on PlatformException catch (error) {
+      if (mounted && _translationRequest == request) {
+        final details = error.details;
+        final code = details is Map ? details['code'] : null;
+        final reason = details is Map ? details['downloadReason'] : null;
+        final message = switch ((error.code, code)) {
+          ('translation_download', 101) => '저장 공간이 부족해 번역 모델을 받을 수 없습니다.',
+          ('translation_download', _) => '번역 모델을 받을 수 없습니다. 모바일 데이터나 Wi-Fi 연결을 확인한 뒤 다시 시도해 주세요.',
+          ('translation_setup', _) => '이 기기에서 번역을 시작할 수 없습니다. 앱을 다시 열어 주세요.',
+          _ => '번역 모델이 본문을 처리하지 못했습니다. 다시 시도해 주세요.',
+        };
+        final reference = switch (error.code) {
+          'translation_download' => 'D',
+          'translation_setup' => 'S',
+          _ => 'T',
+        };
+        final diagnostic = [
+          reference,
+          if (code is int) code.toString(),
+          if (reason is int) '-$reason',
+        ].join();
+        showMessage(context, '$message ($diagnostic)');
+      }
     } catch (_) {
       if (mounted && _translationRequest == request) {
-        showMessage(context, '번역할 수 없습니다. 처음 사용하는 경우 인터넷에 연결한 뒤 다시 시도해 주세요.');
+        showMessage(context, '이 뉴스레터를 번역할 수 없습니다. (R)');
       }
     } finally {
       if (mounted && _translationRequest == request) {

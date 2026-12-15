@@ -7,7 +7,7 @@ const _channel = MethodChannel('newsletter_reader/translation');
 Future<({String subject, String body})> translateNewsletter(
   String subject,
   String body, {
-  Future<List<String>> Function(List<String>)? translate,
+  Future<List<String?>> Function(List<String>)? translate,
 }) async {
   final document = html.parse(body);
   final title = Text(subject);
@@ -46,10 +46,10 @@ Future<({String subject, String body})> translateNewsletter(
 
   visit(document.body!);
   final run = translate ?? (texts) async =>
-      (await _channel.invokeListMethod<String>('englishToKorean', texts))!;
+      (await _channel.invokeListMethod<String?>('englishToKorean', texts))!;
 
   final paragraphs = groups.map(_TranslationParagraph.new).toList();
-  Future<Map<String, String>> translateUnique(Iterable<String> sources) async {
+  Future<Map<String, String?>> translateUnique(Iterable<String> sources) async {
     final unique = sources.where(_hasEnglish).toSet().toList();
     if (unique.isEmpty) return {};
     final results = await run(unique);
@@ -62,14 +62,20 @@ Future<({String subject, String body})> translateNewsletter(
   final translated = await translateUnique(paragraphs.map((p) => p.source));
   final retry = <_TranslationParagraph>[];
   for (final paragraph in paragraphs) {
+    if (!translated.containsKey(paragraph.source)) continue;
     final result = translated[paragraph.source];
-    if (result != null && !paragraph.apply(result)) retry.add(paragraph);
+    if (result == null || !paragraph.apply(result)) retry.add(paragraph);
   }
   // Some model outputs drop formatting markers. Preserve the markup by
   // retrying only the affected paragraphs as individual translatable spans.
   final spans = await translateUnique(retry.expand((p) => p.spans));
   for (final paragraph in retry) {
     paragraph.apply(paragraph.join(paragraph.spans.map((s) => spans[s] ?? s)));
+  }
+  if (translated.isNotEmpty &&
+      translated.values.every((text) => text == null || text.trim().isEmpty) &&
+      spans.values.every((text) => text == null || text.trim().isEmpty)) {
+    throw const FormatException('No translated text');
   }
   return (subject: title.data, body: document.outerHtml);
 }
